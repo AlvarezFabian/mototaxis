@@ -20,3 +20,6 @@ Thumbs.db
 .env.local
 *.log
 npmlog.txt
+
+# Configuracion local de habilidades y reglas de AntiGravity
+.agent/

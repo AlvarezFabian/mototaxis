@@ -3,22 +3,19 @@
  * Protege los datos sensibles de los clientes en vistas públicas.
  */
 
-export const MASKED_PHONE_LABEL = "🔒 Teléfono oculto por Ley 1581";
-
 /**
- * Enmascara un número telefónico mostrando solo los últimos dígitos si se requiere,
- * o un mensaje de bloqueo oficial para bolsas abiertas de pedidos.
+ * Enmascara un número telefónico mostrando los primeros 3 dígitos y el resto en asteriscos.
+ * Ejemplo: 3001234567 -> 300*******
  * @param {string} phone 
- * @param {boolean} fullMask 
  * @returns {string}
  */
-export function maskPhoneNumber(phone, fullMask = true) {
-  if (!phone) return MASKED_PHONE_LABEL;
-  if (fullMask) return MASKED_PHONE_LABEL;
-  
+export function maskPhoneNumber(phone) {
+  if (!phone) return '***';
   const clean = phone.replace(/\D/g, '');
-  if (clean.length < 4) return '***-***-****';
-  return `***-***-${clean.slice(-4)}`;
+  if (clean.length <= 3) return clean.padEnd(10, '*');
+  const visible = clean.slice(0, 3);
+  const hiddenCount = Math.max(clean.length - 3, 7);
+  return `${visible}${'*'.repeat(hiddenCount)}`;
 }
 
 /**

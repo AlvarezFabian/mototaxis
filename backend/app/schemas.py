@@ -44,7 +44,7 @@ class OrderPublicResponse(BaseModel):
     id: str
     serviceType: str
     clientName: str
-    maskedPhone: str = "Teléfono oculto por Ley 1581"
+    maskedPhone: str = "300*******"
     origin: str
     destination: str
     details: str
@@ -52,6 +52,7 @@ class OrderPublicResponse(BaseModel):
     createdAt: str
     status: str
     applicantsCount: int
+    hasApplied: bool = False
 
 class OrderDetailResponse(BaseModel):
     

@@ -9,6 +9,9 @@ export default function Sidebar() {
     openProfile,
     closeProfile,
     openOrdersCount,
+    driverSection,
+    setDriverSection,
+    clearSelectedRoute,
   } = useApp();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -23,8 +26,13 @@ export default function Sidebar() {
   const handleSelectSection = (section) => {
     if (section === 'profile') {
       openProfile();
+    } else if (section === 'routes') {
+      closeProfile();
+      setDriverSection('routes');
     } else {
       closeProfile();
+      clearSelectedRoute();
+      setDriverSection('feed');
     }
     setIsMobileMenuOpen(false);
   };
@@ -123,16 +131,16 @@ export default function Sidebar() {
                 type="button"
                 onClick={() => handleSelectSection('home')}
                 className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                  !isProfileOpen
+                  !isProfileOpen && (!isDriver || driverSection === 'feed')
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
-                <span>{isDriver ? 'Panel Conductor' : 'Inicio'}</span>
+                <span>{isDriver ? 'Bolsa de Pedidos' : 'Inicio'}</span>
                 {isDriver && openOrdersCount > 0 && (
                   <span
                     className={`px-2 py-0.5 text-xs rounded-full font-semibold ${
-                      !isProfileOpen
+                      !isProfileOpen && driverSection === 'feed'
                         ? 'bg-white text-slate-900'
                         : 'bg-slate-200 text-slate-800'
                     }`}
@@ -141,6 +149,23 @@ export default function Sidebar() {
                   </span>
                 )}
               </button>
+
+              {isDriver && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectSection('routes')}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                    !isProfileOpen && driverSection === 'routes'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <span>Rutas</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
+                    GPS
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"

@@ -13,13 +13,18 @@ export default function DriverApplyModal() {
   const [price, setPrice] = useState('');
   const [time, setTime] = useState('5 minutos');
 
+  const [submitting, setSubmitting] = useState(false);
+
   if (!isApplyModalOpen || !currentApplyingOrder) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    const result = applyToOrder(currentApplyingOrder.id, price, time);
-    if (result && result.waUrl) {
-      window.open(result.waUrl, '_blank');
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      await applyToOrder(currentApplyingOrder.id, price, time);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -75,10 +80,10 @@ export default function DriverApplyModal() {
             </div>
           </div>
 
-          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800 flex items-start gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 flex items-start gap-2">
+            <ShieldCheck className="w-4 h-4 text-brand-600 mt-0.5 shrink-0" />
             <span>
-              Al postularte se desenmascarará el teléfono del cliente para iniciar el chat oficial con tu propuesta estructurada.
+              Tu postulación quedará registrada en la bolsa para que el cliente pueda contactarte.
             </span>
           </div>
 
@@ -92,10 +97,11 @@ export default function DriverApplyModal() {
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 bg-wa-500 hover:bg-wa-600 text-white font-semibold text-xs rounded-lg shadow flex items-center gap-1.5 transition-all active:scale-[0.98]"
+              disabled={submitting}
+              className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-semibold text-xs rounded-lg shadow flex items-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Enviar Postulación por WhatsApp</span>
+              <span>{submitting ? 'Enviando...' : 'Enviar Postulación'}</span>
             </button>
           </div>
         </form>

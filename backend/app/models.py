@@ -55,6 +55,7 @@ class Proposal(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     order_id = Column(String(20), ForeignKey("Orders.id"), nullable=False)
+    driver_id = Column(Integer, ForeignKey("Drivers.id"), nullable=True, index=True)
     driver_name = Column(Unicode(100), nullable=False)
     driver_plate = Column(String(15), nullable=False)
     proposed_price = Column(Unicode(50), nullable=False)

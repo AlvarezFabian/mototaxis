@@ -8,12 +8,13 @@ import QuickServiceCards from './components/client/QuickServiceCards';
 import DriverDirectory from './components/client/DriverDirectory';
 import DriverHeader from './components/driver/DriverHeader';
 import OpenOrdersFeed from './components/driver/OpenOrdersFeed';
+import RoutesView from './components/driver/RoutesView';
 import ProfileScreen from './components/profile/ProfileScreen';
 import OrderModal from './components/modals/OrderModal';
 import DriverApplyModal from './components/modals/DriverApplyModal';
 
 export default function App() {
-  const { currentUser, isProfileOpen } = useApp();
+  const { currentUser, isProfileOpen, driverSection } = useApp();
 
   // Bloquea el acceso a las vistas internas si no existe una sesion activa
   if (!currentUser) {
@@ -56,8 +57,14 @@ export default function App() {
 
               {isDriver && (
                 <div className="space-y-6">
-                  <DriverHeader />
-                  <OpenOrdersFeed />
+                  {driverSection === 'routes' ? (
+                    <RoutesView />
+                  ) : (
+                    <>
+                      <DriverHeader />
+                      <OpenOrdersFeed />
+                    </>
+                  )}
                 </div>
               )}
             </>

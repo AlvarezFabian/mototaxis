@@ -17,6 +17,10 @@ export function AppProvider({ children }) {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  // Controla la sub-seccion activa para el conductor ('feed' | 'routes')
+  const [driverSection, setDriverSection] = useState('feed');
+  const [selectedRouteOrder, setSelectedRouteOrder] = useState(null);
+
   // Controla si la pantalla de edicion de perfil esta visible
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
@@ -49,6 +53,17 @@ export function AppProvider({ children }) {
     setTimeout(() => {
       setToast({ visible: false, message: '' });
     }, 3500);
+  };
+
+  const openOrderRoute = (order) => {
+    setSelectedRouteOrder(order);
+    setIsProfileOpen(false);
+    setDriverSection('routes');
+  };
+
+  const clearSelectedRoute = () => {
+    setSelectedRouteOrder(null);
+    setDriverSection('feed');
   };
 
   const openProfile = () => setIsProfileOpen(true);
@@ -175,9 +190,10 @@ export function AppProvider({ children }) {
   const fetchAllData = async () => {
     try {
       setLoading(true);
+      const headers = authToken ? { Authorization: `Bearer ${authToken}` } : {};
       const [driversRes, ordersRes] = await Promise.all([
         fetch(`${API_URL}/api/drivers`),
-        fetch(`${API_URL}/api/orders`),
+        fetch(`${API_URL}/api/orders`, { headers }),
       ]);
 
       if (driversRes.ok) {
@@ -335,13 +351,24 @@ export function AppProvider({ children }) {
         }),
       });
 
-      if (!response.ok) throw new Error('Error al enviar la postulacion');
-
       const data = await response.json();
+
+      if (!response.ok) {
+        showToast(data.detail || 'No se pudo registrar la postulacion.');
+        if (response.status === 400 && data.detail?.includes('Ya enviaste')) {
+          setOrders((prev) =>
+            prev.map((o) => (o.id === orderId ? { ...o, hasApplied: true } : o))
+          );
+          closeApplyModal();
+        }
+        return null;
+      }
 
       setOrders((prev) =>
         prev.map((o) =>
-          o.id === orderId ? { ...o, applicantsCount: (o.applicantsCount || 0) + 1 } : o
+          o.id === orderId
+            ? { ...o, applicantsCount: (o.applicantsCount || 0) + 1, hasApplied: true }
+            : o
         )
       );
 
@@ -353,6 +380,42 @@ export function AppProvider({ children }) {
       console.error(error);
       showToast('No se pudo registrar la postulacion.');
       return null;
+    }
+  };
+
+  const cancelProposal = async (orderId) => {
+    try {
+      const response = await fetch(`${API_URL}/api/orders/${orderId}/apply`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+        },
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        showToast(data.detail || 'No se pudo cancelar la postulacion.');
+        return false;
+      }
+
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                applicantsCount: Math.max((o.applicantsCount || 1) - 1, 0),
+                hasApplied: false,
+              }
+            : o
+        )
+      );
+
+      showToast('Postulacion cancelada.');
+      return true;
+    } catch (error) {
+      console.error(error);
+      showToast('Error al cancelar la postulacion.');
+      return false;
     }
   };
 
@@ -411,6 +474,11 @@ export function AppProvider({ children }) {
         isUpdatingDriverStatus,
         toggleDriverStatus,
         currentDriver,
+        driverSection,
+        setDriverSection,
+        selectedRouteOrder,
+        openOrderRoute,
+        clearSelectedRoute,
         isOrderModalOpen,
         orderModalPreset,
         selectedDriverForDirect,
@@ -422,6 +490,7 @@ export function AppProvider({ children }) {
         closeApplyModal,
         addOrder,
         applyToOrder,
+        cancelProposal,
         registerDriver,
         toast,
         showToast,

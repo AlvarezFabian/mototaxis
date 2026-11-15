@@ -4,7 +4,7 @@ import random
 import urllib.parse
 from typing import List, Optional
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -75,14 +75,43 @@ def format_driver(driver: Driver) -> dict:
     }
 
 
-def format_public_order(order: Order) -> dict:
-    # Enmascara el telefono del cliente en listados publicos para cumplir la Ley 1581
+def format_public_order(order: Order, current_user_id: Optional[int] = None, db: Optional[Session] = None) -> dict:
+    # Muestra los primeros 3 digitos del telefono y el resto en asteriscos
+    clean_phone = "".join(filter(str.isdigit, order.client_phone or ""))
+    if len(clean_phone) > 3:
+        masked_phone = f"{clean_phone[:3]}{'*' * (len(clean_phone) - 3)}"
+    elif clean_phone:
+        masked_phone = f"{clean_phone}*******"
+    else:
+        masked_phone = "300*******"
+
+    has_applied = False
+    if current_user_id and db:
+        filters = []
+        driver = db.query(Driver).filter(Driver.user_id == current_user_id).first()
+        if driver:
+            filters.append(Proposal.driver_id == driver.id)
+            if driver.plate:
+                filters.append(Proposal.driver_plate == driver.plate.upper().strip())
+        
+        user_record = db.query(User).filter(User.id == current_user_id).first()
+        if user_record and user_record.full_name:
+            filters.append(Proposal.driver_name == user_record.full_name)
+
+        if filters:
+            applied = (
+                db.query(Proposal)
+                .filter(Proposal.order_id == order.id, or_(*filters))
+                .first()
+            )
+            has_applied = applied is not None
+
     created_str = order.created_at.strftime("%d/%m %I:%M %p") if order.created_at else "Reciente"
     return {
         "id": order.id,
         "serviceType": order.service_type,
         "clientName": order.client_name,
-        "maskedPhone": "Telefono oculto por Ley 1581",
+        "maskedPhone": masked_phone,
         "origin": order.origin,
         "destination": order.destination,
         "details": order.details,
@@ -90,6 +119,7 @@ def format_public_order(order: Order) -> dict:
         "createdAt": created_str,
         "status": order.status,
         "applicantsCount": order.applicants_count,
+        "hasApplied": has_applied,
     }
 
 
@@ -420,9 +450,25 @@ def update_driver_status(
 
 
 @app.get("/api/orders", response_model=List[OrderPublicResponse], tags=["Bolsa de Pedidos"])
-def get_open_orders(db: Session = Depends(get_db)):
+def get_open_orders(
+    authorization: Optional[str] = Header(None),
+    db: Session = Depends(get_db),
+):
+    current_user_id = None
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.split(" ")[1]
+        try:
+            from jose import jwt
+            from .auth import SECRET_KEY, ALGORITHM
+            payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+            user_id = payload.get("sub")
+            if user_id:
+                current_user_id = int(user_id)
+        except Exception:
+            current_user_id = None
+
     orders = db.query(Order).order_by(Order.created_at.desc()).all()
-    return [format_public_order(o) for o in orders]
+    return [format_public_order(o, current_user_id=current_user_id, db=db) for o in orders]
 
 
 @app.post(
@@ -468,14 +514,37 @@ def apply_to_order(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"La orden {order_id} no existe en la bolsa de pedidos.",
         )
+    if order.status != "pendiente":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Esta solicitud ya no esta disponible para recibir postulaciones.",
+        )
 
     driver_record = db.query(Driver).filter(Driver.user_id == current_user.id).first()
     driver_name = driver_record.name if driver_record else current_user.full_name
-    driver_plate = driver_record.plate if driver_record else proposal.driverPlate.upper()
+    driver_plate = (driver_record.plate if driver_record else proposal.driverPlate).upper().strip()
     price_str = proposal.price or "A convenir"
+
+    filters = [Proposal.driver_plate == driver_plate]
+    if driver_record:
+        filters.append(Proposal.driver_id == driver_record.id)
+        if driver_record.plate:
+            filters.append(Proposal.driver_plate == driver_record.plate.upper().strip())
+
+    existing_proposal = (
+        db.query(Proposal)
+        .filter(Proposal.order_id == order.id, or_(*filters))
+        .first()
+    )
+    if existing_proposal:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ya enviaste una postulacion para esta solicitud.",
+        )
 
     new_proposal = Proposal(
         order_id=order.id,
+        driver_id=driver_record.id if driver_record else None,
         driver_name=driver_name,
         driver_plate=driver_plate,
         proposed_price=price_str,
@@ -512,3 +581,46 @@ def apply_to_order(
         "whatsappUrl": whatsapp_url,
         "messageText": message_text,
     }
+
+
+@app.delete("/api/orders/{order_id}/apply", tags=["Bolsa de Pedidos"])
+def cancel_proposal(
+    order_id: str,
+    current_user: User = Depends(require_role("driver")),
+    db: Session = Depends(get_db),
+):
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"La orden {order_id} no existe.",
+        )
+
+    driver_record = db.query(Driver).filter(Driver.user_id == current_user.id).first()
+    cancel_filters = []
+    if driver_record:
+        cancel_filters.append(Proposal.driver_id == driver_record.id)
+        if driver_record.plate:
+            cancel_filters.append(Proposal.driver_plate == driver_record.plate.upper().strip())
+    else:
+        # Si no tiene ficha en Drivers, busca por conductor asociado al usuario
+        cancel_filters.append(Proposal.driver_name == current_user.full_name)
+
+    existing_proposals = (
+        db.query(Proposal)
+        .filter(Proposal.order_id == order.id, or_(*cancel_filters))
+        .all()
+    )
+    if not existing_proposals:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No tienes una postulacion activa en esta solicitud.",
+        )
+
+    for p in existing_proposals:
+        db.delete(p)
+
+    order.applicants_count = max(0, order.applicants_count - len(existing_proposals))
+    db.commit()
+
+    return {"success": True, "orderId": order.id, "message": "Postulacion cancelada exitosamente."}
