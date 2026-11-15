@@ -6,6 +6,7 @@ import Toast from './components/layout/Toast';
 import ClientBanner from './components/client/ClientBanner';
 import QuickServiceCards from './components/client/QuickServiceCards';
 import DriverDirectory from './components/client/DriverDirectory';
+import ClientOrdersScreen from './components/client/ClientOrdersScreen';
 import DriverHeader from './components/driver/DriverHeader';
 import OpenOrdersFeed from './components/driver/OpenOrdersFeed';
 import RoutesView from './components/driver/RoutesView';
@@ -57,16 +58,7 @@ export default function App() {
                     </div>
                   )}
 
-                  {activeSection === 'solicitudes' && (
-                    <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-                      <h2 className="text-xl font-bold text-slate-900 mb-2">
-                        Mis Solicitudes
-                      </h2>
-                      <p className="text-sm text-slate-500">
-                        Aqui se mostraran tus solicitudes activas y el historial de pedidos solicitados a la comunidad.
-                      </p>
-                    </div>
-                  )}
+                  {activeSection === 'solicitudes' && <ClientOrdersScreen />}
                 </>
               )}
 

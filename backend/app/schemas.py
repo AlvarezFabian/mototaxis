@@ -1,22 +1,20 @@
-"""
-Esquemas de validación con Pydantic v2 para la API de MotoRed Sabanalarga.
-"""
-
+from datetime import datetime
 from typing import List, Optional
 from pydantic import BaseModel, Field
 
-#CONDUCTORES
 
 class DriverBase(BaseModel):
     name: str = Field(..., description="Nombre completo del conductor")
-    phone: str = Field(..., description="Número celular para contacto WhatsApp")
+    phone: str = Field(..., description="Numero celular para contacto WhatsApp")
     vehicle: str = Field("moto", description="'moto' o 'motocarro'")
-    vehicleModel: Optional[str] = Field("Estándar", description="Marca y modelo del vehículo")
-    plate: str = Field(..., description="Placa oficial del vehículo")
+    vehicleModel: Optional[str] = Field("Estandar", description="Marca y modelo del vehiculo")
+    plate: str = Field(..., description="Placa oficial del vehiculo")
     baseBarrio: str = Field(..., description="Barrio de acopio o residencia en Sabanalarga")
+
 
 class DriverCreate(DriverBase):
     pass
+
 
 class DriverResponse(DriverBase):
     id: int
@@ -27,20 +25,19 @@ class DriverResponse(DriverBase):
     intermunicipal: bool = True
     services: List[str] = []
 
-#SOLICITUDES / ÓRDENES
 
 class OrderCreate(BaseModel):
     serviceType: str = Field("Carrera urbana", description="Tipo de servicio")
     clientName: str = Field(..., description="Nombre del solicitante")
-    clientPhone: str = Field(..., description="Teléfono celular para WhatsApp")
+    clientPhone: str = Field(..., description="Telefono celular para WhatsApp")
     origin: str = Field(..., description="Origen o punto de recogida")
     destination: str = Field(..., description="Destino final o entrega")
     details: str = Field("", description="Notas, productos o pasajeros")
     payment: str = Field("Efectivo en mano", description="Forma de pago acordada")
     habeasDataAccepted: bool = Field(True, description="Consentimiento de Ley 1581 de 2012")
 
-class OrderPublicResponse(BaseModel):
 
+class OrderPublicResponse(BaseModel):
     id: str
     serviceType: str
     clientName: str
@@ -54,8 +51,8 @@ class OrderPublicResponse(BaseModel):
     applicantsCount: int
     hasApplied: bool = False
 
+
 class OrderDetailResponse(BaseModel):
-    
     id: str
     serviceType: str
     clientName: str
@@ -68,13 +65,43 @@ class OrderDetailResponse(BaseModel):
     status: str
     applicantsCount: int
 
-#POSTULACIONES DE CONDUCTOR
+
+class ClientOrderProposalItem(BaseModel):
+    id: int
+    driverId: Optional[int] = None
+    driverName: str
+    driverPlate: str
+    driverPhone: Optional[str] = None
+    vehicle: Optional[str] = "moto"
+    vehicleModel: Optional[str] = None
+    rating: float = 5.0
+    baseBarrio: Optional[str] = None
+    proposedPrice: str
+    estimatedTime: str
+    createdAt: Optional[datetime] = None
+
+
+class ClientOrderWithProposals(BaseModel):
+    id: str
+    serviceType: str
+    clientName: str
+    clientPhone: str
+    origin: str
+    destination: str
+    details: str
+    payment: str
+    status: str
+    applicantsCount: int
+    createdAt: str
+    proposals: List[ClientOrderProposalItem] = []
+
 
 class ProposalCreate(BaseModel):
     price: Optional[str] = Field("A convenir", description="Tarifa propuesta en COP")
     time: str = Field("5 minutos", description="Tiempo estimado de llegada")
     driverName: str = Field("Carlos Mario Ruiz", description="Nombre del conductor que se postula")
     driverPlate: str = Field("KJL-88F", description="Placa de la moto")
+
 
 class ProposalResponse(BaseModel):
     success: bool
@@ -86,8 +113,7 @@ class ProposalResponse(BaseModel):
     whatsappUrl: str
     messageText: str
 
-    #ESQUEMAS PARA AUTENTICACION Y MANEJO DE ROLES
-     
+
 class UserRegisterRequest(BaseModel):
     fullName: str
     phone: str
@@ -123,6 +149,7 @@ class AuthTokenResponse(BaseModel):
     tokenType: str = "bearer"
     user: AuthenticatedUserResponse
 
+
 class UserProfileUpdateRequest(BaseModel):
     fullName: str
     phone: str
@@ -131,6 +158,7 @@ class UserProfileUpdateRequest(BaseModel):
     vehicleModel: Optional[str] = None
     plate: Optional[str] = None
     baseBarrio: Optional[str] = None
+
 
 class DriverStatusUpdateRequest(BaseModel):
     isOnline: bool = Field(..., description="Indica si el conductor esta conectado para recibir solicitudes")

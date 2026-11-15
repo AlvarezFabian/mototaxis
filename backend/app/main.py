@@ -21,6 +21,8 @@ from .models import Driver, Order, Proposal, User
 from .schemas import (
     AuthenticatedUserResponse,
     AuthTokenResponse,
+    ClientOrderProposalItem,
+    ClientOrderWithProposals,
     DriverCreate,
     DriverResponse,
     DriverStatusResponse,
@@ -39,7 +41,7 @@ load_dotenv()
 app = FastAPI(
     title="MotoRed Sabanalarga API",
     description="API REST para transporte local, mandados y encomiendas en Sabanalarga, Atlantico.",
-    version="2.1.0",
+    version="2.2.0",
 )
 
 cors_origins_env = os.getenv("CORS_ORIGINS", "*")
@@ -56,9 +58,24 @@ app.add_middleware(
 )
 
 
+def _normalize_phone_digits(phone: Optional[str]) -> str:
+    return "".join(filter(str.isdigit, phone or ""))
+
+
+def _phones_belong_to_same_user(user_phone: Optional[str], order_phone: Optional[str]) -> bool:
+    user_digits = _normalize_phone_digits(user_phone)
+    order_digits = _normalize_phone_digits(order_phone)
+    if not user_digits or not order_digits:
+        return False
+    return (
+        user_digits == order_digits
+        or (len(user_digits) >= 7 and order_digits.endswith(user_digits))
+        or (len(order_digits) >= 7 and user_digits.endswith(order_digits))
+    )
+
+
 def format_driver(driver: Driver) -> dict:
-    # Adapta las columnas de SQL Server al formato camelCase que consume el frontend
-   return {
+    return {
         "id": driver.id,
         "name": driver.name,
         "phone": driver.phone,
@@ -75,9 +92,12 @@ def format_driver(driver: Driver) -> dict:
     }
 
 
-def format_public_order(order: Order, current_user_id: Optional[int] = None, db: Optional[Session] = None) -> dict:
-    # Muestra los primeros 3 digitos del telefono y el resto en asteriscos
-    clean_phone = "".join(filter(str.isdigit, order.client_phone or ""))
+def format_public_order(
+    order: Order,
+    current_user_id: Optional[int] = None,
+    db: Optional[Session] = None,
+) -> dict:
+    clean_phone = _normalize_phone_digits(order.client_phone)
     if len(clean_phone) > 3:
         masked_phone = f"{clean_phone[:3]}{'*' * (len(clean_phone) - 3)}"
     elif clean_phone:
@@ -93,7 +113,7 @@ def format_public_order(order: Order, current_user_id: Optional[int] = None, db:
             filters.append(Proposal.driver_id == driver.id)
             if driver.plate:
                 filters.append(Proposal.driver_plate == driver.plate.upper().strip())
-        
+
         user_record = db.query(User).filter(User.id == current_user_id).first()
         if user_record and user_record.full_name:
             filters.append(Proposal.driver_name == user_record.full_name)
@@ -124,9 +144,8 @@ def format_public_order(order: Order, current_user_id: Optional[int] = None, db:
 
 
 def build_user_profile(user: User, db: Session) -> dict:
-    # Construye el perfil del usuario y adjunta datos operativos si es conductor
     profile = {
-     "id": user.id,
+        "id": user.id,
         "fullName": user.full_name,
         "phone": user.phone,
         "email": user.email,
@@ -192,7 +211,6 @@ def update_user_profile(
     current_user.phone = clean_phone
     current_user.email = clean_email
 
-    # Sincroniza los cambios del vehiculo en la tabla Drivers si el usuario es conductor
     if current_user.role == "driver":
         driver = db.query(Driver).filter(Driver.user_id == current_user.id).first()
         if driver:
@@ -223,6 +241,7 @@ def update_user_profile(
     db.refresh(current_user)
     return build_user_profile(current_user, db)
 
+
 @app.get("/", tags=["General"])
 def root(db: Session = Depends(get_db)):
     drivers_count = db.query(Driver).count()
@@ -243,7 +262,6 @@ def root(db: Session = Depends(get_db)):
     status_code=status.HTTP_201_CREATED,
     tags=["Autenticacion"],
 )
-
 def register_user(payload: UserRegisterRequest, db: Session = Depends(get_db)):
     if payload.role not in ("client", "driver"):
         raise HTTPException(
@@ -287,7 +305,6 @@ def register_user(payload: UserRegisterRequest, db: Session = Depends(get_db)):
         role=payload.role,
     )
     db.add(new_user)
-    # Obtiene el ID del usuario sin confirmar la transaccion hasta completar todo el registro
     db.flush()
 
     if payload.role == "driver":
@@ -314,7 +331,6 @@ def register_user(payload: UserRegisterRequest, db: Session = Depends(get_db)):
         )
         db.add(new_driver)
 
-    # Guarda usuario y conductor juntos en una sola transaccion atomica
     db.commit()
     db.refresh(new_user)
 
@@ -330,7 +346,6 @@ def register_user(payload: UserRegisterRequest, db: Session = Depends(get_db)):
 def login_user(payload: UserLoginRequest, db: Session = Depends(get_db)):
     clean_identifier = payload.identifier.strip()
 
-    # Permite autenticar al usuario mediante su celular o correo electronico
     user = (
         db.query(User)
         .filter(
@@ -422,13 +437,13 @@ def register_driver(payload: DriverCreate, db: Session = Depends(get_db)):
     db.refresh(new_driver)
     return format_driver(new_driver)
 
+
 @app.patch("/api/drivers/status", response_model=DriverStatusResponse, tags=["Conductores"])
 def update_driver_status(
     payload: DriverStatusUpdateRequest,
     current_user: User = Depends(require_role("driver")),
     db: Session = Depends(get_db),
 ):
-    # Busca la ficha operativa vinculada al conductor autenticado mediante JWT
     driver = db.query(Driver).filter(Driver.user_id == current_user.id).first()
     if not driver:
         raise HTTPException(
@@ -449,6 +464,219 @@ def update_driver_status(
     }
 
 
+@app.get("/api/orders/my", response_model=List[ClientOrderWithProposals], tags=["Bolsa de Pedidos"])
+def get_my_client_orders(
+    current_user: User = Depends(require_role("client")),
+    db: Session = Depends(get_db),
+):
+    all_orders = db.query(Order).order_by(Order.created_at.desc()).all()
+
+    result = []
+    for order in all_orders:
+        if not _phones_belong_to_same_user(current_user.phone, order.client_phone):
+            continue
+
+        proposals = (
+            db.query(Proposal)
+            .filter(Proposal.order_id == order.id)
+            .order_by(Proposal.created_at.asc())
+            .all()
+        )
+
+        proposals_list = []
+        for p in proposals:
+            driver = None
+            if p.driver_id:
+                driver = db.query(Driver).filter(Driver.id == p.driver_id).first()
+            if not driver and p.driver_plate:
+                driver = db.query(Driver).filter(Driver.plate == p.driver_plate).first()
+
+            proposals_list.append(
+                ClientOrderProposalItem(
+                    id=p.id,
+                    driverId=p.driver_id,
+                    driverName=p.driver_name,
+                    driverPlate=p.driver_plate,
+                    driverPhone=driver.phone if driver else None,
+                    vehicle=driver.vehicle if driver else "moto",
+                    vehicleModel=driver.vehicle_model if driver else None,
+                    rating=float(driver.rating) if driver and driver.rating else 5.0,
+                    baseBarrio=driver.base_barrio if driver else None,
+                    proposedPrice=p.proposed_price,
+                    estimatedTime=p.estimated_time,
+                    createdAt=p.created_at,
+                )
+            )
+
+        created_str = (
+            order.created_at.strftime("%d/%m %I:%M %p")
+            if order.created_at
+            else "Reciente"
+        )
+        result.append(
+            ClientOrderWithProposals(
+                id=order.id,
+                serviceType=order.service_type,
+                clientName=order.client_name,
+                clientPhone=order.client_phone,
+                origin=order.origin,
+                destination=order.destination,
+                details=order.details or "",
+                payment=order.payment,
+                status=order.status,
+                applicantsCount=order.applicants_count,
+                createdAt=created_str,
+                proposals=proposals_list,
+            )
+        )
+    return result
+
+
+@app.patch("/api/orders/{order_id}/accept/{proposal_id}", tags=["Bolsa de Pedidos"])
+def accept_client_proposal(
+    order_id: str,
+    proposal_id: int,
+    current_user: User = Depends(require_role("client")),
+    db: Session = Depends(get_db),
+):
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"La orden {order_id} no existe.",
+        )
+
+    if not _phones_belong_to_same_user(current_user.phone, order.client_phone):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tienes permiso para gestionar esta solicitud.",
+        )
+
+    if order.status not in ("pendiente", "abierta"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Esta solicitud ya fue asignada o cerrada.",
+        )
+
+    selected_proposal = (
+        db.query(Proposal)
+        .filter(Proposal.id == proposal_id, Proposal.order_id == order.id)
+        .first()
+    )
+    if not selected_proposal:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="La postulacion seleccionada ya no esta disponible.",
+        )
+
+    # Descarta las demas postulaciones para conservar unicamente al conductor elegido
+    other_proposals = (
+        db.query(Proposal)
+        .filter(Proposal.order_id == order.id, Proposal.id != proposal_id)
+        .all()
+    )
+    for other in other_proposals:
+        db.delete(other)
+
+    order.status = "asignada"
+    order.applicants_count = 1
+    db.commit()
+    db.refresh(order)
+
+    return {
+        "success": True,
+        "orderId": order.id,
+        "proposalId": selected_proposal.id,
+        "driverName": selected_proposal.driver_name,
+        "status": order.status,
+    }
+
+
+@app.delete("/api/orders/{order_id}/proposals/{proposal_id}", tags=["Bolsa de Pedidos"])
+def reject_client_proposal(
+    order_id: str,
+    proposal_id: int,
+    current_user: User = Depends(require_role("client")),
+    db: Session = Depends(get_db),
+):
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"La orden {order_id} no existe.",
+        )
+
+    if not _phones_belong_to_same_user(current_user.phone, order.client_phone):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tienes permiso para gestionar esta solicitud.",
+        )
+
+    if order.status not in ("pendiente", "abierta"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Solo puedes rechazar ofertas en solicitudes pendientes.",
+        )
+
+    proposal = (
+        db.query(Proposal)
+        .filter(Proposal.id == proposal_id, Proposal.order_id == order.id)
+        .first()
+    )
+    if not proposal:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="La postulacion no existe o ya fue eliminada.",
+        )
+
+    db.delete(proposal)
+    order.applicants_count = max(0, order.applicants_count - 1)
+    db.commit()
+
+    return {
+        "success": True,
+        "orderId": order.id,
+        "proposalId": proposal_id,
+    }
+
+
+@app.patch("/api/orders/{order_id}/cancel", tags=["Bolsa de Pedidos"])
+def cancel_client_order(
+    order_id: str,
+    current_user: User = Depends(require_role("client")),
+    db: Session = Depends(get_db),
+):
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"La orden {order_id} no existe.",
+        )
+
+    if not _phones_belong_to_same_user(current_user.phone, order.client_phone):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tienes permiso para cancelar esta solicitud.",
+        )
+
+    if order.status not in ("pendiente", "abierta"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Solo se pueden cancelar solicitudes que aun estan pendientes.",
+        )
+
+    order.status = "cancelada"
+    db.commit()
+    db.refresh(order)
+
+    return {
+        "success": True,
+        "orderId": order.id,
+        "status": order.status,
+        "message": "Solicitud cancelada correctamente.",
+    }
+
+
 @app.get("/api/orders", response_model=List[OrderPublicResponse], tags=["Bolsa de Pedidos"])
 def get_open_orders(
     authorization: Optional[str] = Header(None),
@@ -460,6 +688,7 @@ def get_open_orders(
         try:
             from jose import jwt
             from .auth import SECRET_KEY, ALGORITHM
+
             payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
             user_id = payload.get("sub")
             if user_id:
@@ -564,7 +793,7 @@ def apply_to_order(
         f"Confirmamos el servicio?"
     )
 
-    clean_phone = "".join(filter(str.isdigit, order.client_phone))
+    clean_phone = _normalize_phone_digits(order.client_phone)
     if not clean_phone.startswith("57"):
         clean_phone = f"57{clean_phone}"
 
@@ -603,7 +832,6 @@ def cancel_proposal(
         if driver_record.plate:
             cancel_filters.append(Proposal.driver_plate == driver_record.plate.upper().strip())
     else:
-        # Si no tiene ficha en Drivers, busca por conductor asociado al usuario
         cancel_filters.append(Proposal.driver_name == current_user.full_name)
 
     existing_proposals = (
