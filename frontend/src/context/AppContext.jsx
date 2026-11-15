@@ -3,6 +3,8 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 const AppContext = createContext();
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
+const getDefaultSection = (role) => (role === 'driver' ? 'radar' : 'inicio');
+
 export function AppProvider({ children }) {
   const [authToken, setAuthToken] = useState(() => localStorage.getItem('motored_token'));
   const [currentUser, setCurrentUser] = useState(() => {
@@ -13,16 +15,19 @@ export function AppProvider({ children }) {
   // Define la vista principal automaticamente segun el rol autenticado
   const activeView = currentUser?.role === 'driver' ? 'driver' : 'client';
 
+  // Gestiona la seccion activa de la interfaz segun el rol del usuario
+  const [activeSection, setActiveSection] = useState(() => {
+    const savedUser = localStorage.getItem('motored_user');
+    const parsedUser = savedUser ? JSON.parse(savedUser) : null;
+    return getDefaultSection(parsedUser?.role);
+  });
+
   const [drivers, setDrivers] = useState([]);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Controla la sub-seccion activa para el conductor ('feed' | 'routes')
-  const [driverSection, setDriverSection] = useState('feed');
+  // Controla la orden seleccionada para trazar la ruta en mapa
   const [selectedRouteOrder, setSelectedRouteOrder] = useState(null);
-
-  // Controla si la pantalla de edicion de perfil esta visible
-  const [isProfileOpen, setIsProfileOpen] = useState(false);
 
   // Recupera el estado de disponibilidad guardado en la sesion local al iniciar
   const [driverOnline, setDriverOnline] = useState(() => {
@@ -57,23 +62,23 @@ export function AppProvider({ children }) {
 
   const openOrderRoute = (order) => {
     setSelectedRouteOrder(order);
-    setIsProfileOpen(false);
-    setDriverSection('routes');
+    setActiveSection('rutas');
   };
 
   const clearSelectedRoute = () => {
     setSelectedRouteOrder(null);
-    setDriverSection('feed');
+    setActiveSection('radar');
   };
 
-  const openProfile = () => setIsProfileOpen(true);
-  const closeProfile = () => setIsProfileOpen(false);
+  const openProfile = () => setActiveSection('perfil');
+  const closeProfile = () => setActiveSection(getDefaultSection(currentUser?.role));
 
   const saveSession = (token, user) => {
     localStorage.setItem('motored_token', token);
     localStorage.setItem('motored_user', JSON.stringify(user));
     setAuthToken(token);
     setCurrentUser(user);
+    setActiveSection(getDefaultSection(user?.role));
     if (user.role === 'driver' && typeof user.isOnline === 'boolean') {
       setDriverOnline(user.isOnline);
     }
@@ -84,7 +89,7 @@ export function AppProvider({ children }) {
     localStorage.removeItem('motored_user');
     setAuthToken(null);
     setCurrentUser(null);
-    setIsProfileOpen(false);
+    setActiveSection('inicio');
     showToast('Sesion cerrada correctamente.');
   };
 
@@ -179,6 +184,7 @@ export function AppProvider({ children }) {
       const freshUser = await response.json();
       localStorage.setItem('motored_user', JSON.stringify(freshUser));
       setCurrentUser(freshUser);
+      setActiveSection(getDefaultSection(freshUser?.role));
       if (freshUser.role === 'driver' && typeof freshUser.isOnline === 'boolean') {
         setDriverOnline(freshUser.isOnline);
       }
@@ -460,7 +466,8 @@ export function AppProvider({ children }) {
         registerUser,
         updateUserProfile,
         logoutUser,
-        isProfileOpen,
+        activeSection,
+        setActiveSection,
         openProfile,
         closeProfile,
         activeView,
@@ -474,8 +481,6 @@ export function AppProvider({ children }) {
         isUpdatingDriverStatus,
         toggleDriverStatus,
         currentDriver,
-        driverSection,
-        setDriverSection,
         selectedRouteOrder,
         openOrderRoute,
         clearSelectedRoute,

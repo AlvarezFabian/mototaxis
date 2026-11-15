@@ -1,17 +1,23 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import {
+  Home,
+  ClipboardList,
+  User,
+  Radio,
+  Navigation2,
+  MapPin,
+  TrendingUp,
+} from 'lucide-react';
 
 export default function Sidebar() {
   const {
     currentUser,
     logoutUser,
-    isProfileOpen,
-    openProfile,
-    closeProfile,
+    activeSection,
+    setActiveSection,
+    activeView,
     openOrdersCount,
-    driverSection,
-    setDriverSection,
-    clearSelectedRoute,
   } = useApp();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -20,20 +26,27 @@ export default function Sidebar() {
     return null;
   }
 
-  const isDriver = currentUser.role === 'driver';
+  const isDriver = activeView === 'driver';
   const userInitial = currentUser.fullName?.charAt(0).toUpperCase() || 'U';
 
-  const handleSelectSection = (section) => {
-    if (section === 'profile') {
-      openProfile();
-    } else if (section === 'routes') {
-      closeProfile();
-      setDriverSection('routes');
-    } else {
-      closeProfile();
-      clearSelectedRoute();
-      setDriverSection('feed');
-    }
+  const clientNavItems = [
+    { id: 'inicio', label: 'Inicio', icon: Home },
+    { id: 'solicitudes', label: 'Mis Solicitudes', icon: ClipboardList },
+    { id: 'perfil', label: 'Mi Perfil', icon: User },
+  ];
+
+  const driverNavItems = [
+    { id: 'radar', label: 'Bolsa de Pedidos', icon: Radio, badge: openOrdersCount },
+    { id: 'viajes', label: 'Mis Viajes', icon: Navigation2 },
+    { id: 'rutas', label: 'Rutas', icon: MapPin },
+    { id: 'ganancias', label: 'Ganancias y Reputacion', icon: TrendingUp },
+    { id: 'perfil', label: 'Mi Perfil', icon: User },
+  ];
+
+  const navItems = isDriver ? driverNavItems : clientNavItems;
+
+  const handleSelectSection = (sectionId) => {
+    setActiveSection(sectionId);
     setIsMobileMenuOpen(false);
   };
 
@@ -127,57 +140,38 @@ export default function Sidebar() {
 
             {/* Enlaces de navegacion por secciones */}
             <nav className="space-y-1">
-              <button
-                type="button"
-                onClick={() => handleSelectSection('home')}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                  !isProfileOpen && (!isDriver || driverSection === 'feed')
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <span>{isDriver ? 'Bolsa de Pedidos' : 'Inicio'}</span>
-                {isDriver && openOrdersCount > 0 && (
-                  <span
-                    className={`px-2 py-0.5 text-xs rounded-full font-semibold ${
-                      !isProfileOpen && driverSection === 'feed'
-                        ? 'bg-white text-slate-900'
-                        : 'bg-slate-200 text-slate-800'
+              {navItems.map((item) => {
+                const IconComponent = item.icon;
+                const isSelected = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectSection(item.id)}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                      isSelected
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                     }`}
                   >
-                    {openOrdersCount}
-                  </span>
-                )}
-              </button>
-
-              {isDriver && (
-                <button
-                  type="button"
-                  onClick={() => handleSelectSection('routes')}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                    !isProfileOpen && driverSection === 'routes'
-                      ? 'bg-slate-900 text-white'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  <span>Rutas</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
-                    GPS
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => handleSelectSection('profile')}
-                className={`w-full flex items-center px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                  isProfileOpen
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <span>Mi Perfil</span>
-              </button>
+                    <div className="flex items-center gap-2.5">
+                      <IconComponent className="w-4 h-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </div>
+                    {item.badge > 0 && (
+                      <span
+                        className={`px-2 py-0.5 text-xs rounded-full font-semibold ${
+                          isSelected
+                            ? 'bg-white text-slate-900'
+                            : 'bg-slate-200 text-slate-800'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </nav>
           </div>
 
